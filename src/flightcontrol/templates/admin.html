@@ -23,6 +23,7 @@
     <ul class="card admin-roster">
       {% for t in teams %}
         {% set lv = live.get(t.id, {}) %}
+<<<<<<< HEAD
         <li class="admin-team">
           <div>
             <h3>{{ t.name }}</h3>
@@ -52,6 +53,19 @@
             </p>
             {% if lv.error %}<p class="small no">{{ lv.error }}</p>{% endif %}
             <form class="inline" method="post" action="/admin/teams/{{ t.id }}/steady">
+=======
+        <tr>
+          <td><strong>{{ t.name }}</strong>{% if t.is_house %} <span class="pill">house</span>{% endif %}</td>
+          <td class="small">{% if not t.is_house %}<button class="ghost copy" type="button" data-link="{{ public_url }}/t/{{ t.token }}">Copy link</button>{% endif %}</td>
+          <td class="small mono" style="word-break:break-all">{{ t.url or "-" }}
+            {% if t.url and t.url != t.approved_url %}
+              <form class="inline" method="post" action="/admin/teams/{{ t.id }}/approve"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Approve</button></form>
+            {% elif t.url %}<span class="ok">approved</span>{% endif %}</td>
+          <td class="small">{{ lv.mode or "idle" }} {% if lv.rate %}{{ lv.rate }}/s{% endif %}{% if lv.error %}<br><span class="no">{{ lv.error }}</span>{% endif %}
+            <form class="inline" method="post" action="/admin/teams/{{ t.id }}/steady"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 0 if t.steady else 1 }}"><button class="ghost" type="submit">{{ "stop steady" if t.steady else "start steady" }}</button></form></td>
+          <td>
+            <form class="inline" method="post" action="/admin/teams/{{ t.id }}/run">
+>>>>>>> upstream/main
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="on" value="{{ 0 if t.steady else 1 }}">
               <button class="ghost" type="submit">{{ "Stop steady" if t.steady else "Start steady" }}</button>
