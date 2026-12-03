@@ -2,7 +2,6 @@ services:
   app:
     build: .
     environment:
-      AIRLINE_API_KEY: ${AIRLINE_API_KEY:-local-airline-key}
       PGHOST: db
       PGDATABASE: airline
       PGUSER: airline

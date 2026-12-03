@@ -13,13 +13,12 @@ import httpx
 import pytest
 
 URL = os.environ.get("AIRLINE_URL", "http://localhost:8083")
-KEY = os.environ.get("AIRLINE_API_KEY", "local-airline-key")
 CATALOG = Path(__file__).parents[1] / "catalog" / "flights.csv"
 
 
 @pytest.fixture(scope="module")
 def client():
-    with httpx.Client(base_url=URL, headers={"Authorization": f"Bearer {KEY}"}, timeout=40) as c:
+    with httpx.Client(base_url=URL, timeout=40) as c:
         try:
             c.get("/health")
         except httpx.TransportError:
@@ -71,10 +70,6 @@ def connection_itinerary(client):
             if it["stops"] == 1:
                 return it["itinerary_id"]
     pytest.skip("no connecting itinerary found")
-
-
-def test_requires_auth():
-    assert httpx.get(f"{URL}/admin/stats").status_code == 401
 
 
 def test_stats_empty_after_reset(client):
@@ -163,7 +158,7 @@ def test_restart_goes_down_comes_back_and_keeps_bookings(client, flights):
     new_boot = None
     while time.monotonic() - start < 60:
         try:
-            body = httpx.get(f"{URL}/health", headers={"Authorization": f"Bearer {KEY}"}, timeout=1).json()
+            body = httpx.get(f"{URL}/health", timeout=1).json()
             if body.get("status") == "ok" and body["boot_id"] != old_boot:
                 new_boot = body["boot_id"]
                 break

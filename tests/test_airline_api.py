@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 def test_common_api_contract(monkeypatch):
     airline_dir = Path(__file__).resolve().parents[1] / "airline"
     monkeypatch.syspath_prepend(str(airline_dir))
-    monkeypatch.setenv("AIRLINE_API_KEY", "test-key")
     spec = importlib.util.spec_from_file_location("airline_app_test", airline_dir / "app.py")
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, spec.name, module)
@@ -46,11 +45,6 @@ def test_common_api_contract(monkeypatch):
                 assert isinstance(body["detail"], str) and body["detail"]
             return response
 
-        for authorization in (None, "Bearer wrong-key", "Basic test-key", "Bearer "):
-            headers = {} if authorization is None else {"Authorization": authorization}
-            check(client.get("/health", headers=headers), 401)
-
-        client.headers["Authorization"] = "Bearer test-key"
         connection = MagicMock()
         monkeypatch.setattr(module.psycopg, "connect", connection)
         response = check(client.get("/health"), 200)

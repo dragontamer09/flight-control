@@ -1,6 +1,4 @@
 import logging
-import os
-import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -16,7 +14,6 @@ from errors import error_response, install_error_handlers
 from search import load_search_catalog, router as search_router
 from seats import router as seats_router
 
-AUTHORIZATION = f"Bearer {os.environ['AIRLINE_API_KEY']}".encode()
 BOOT_ID = str(uuid.uuid4())
 logger = logging.getLogger(__name__)
 
@@ -42,17 +39,13 @@ app.include_router(admin_router)
 
 
 @app.middleware("http")
-async def authenticate(request: Request, call_next):
+async def time_request(request: Request, call_next):
     started = time.perf_counter()
-    authorization = request.headers.get("authorization", "").encode("latin-1")
-    if (request.method == "GET" and request.url.path == "/ui") or secrets.compare_digest(authorization, AUTHORIZATION):
-        try:
-            response = await call_next(request)
-        except Exception:
-            logger.exception("Unhandled request error")
-            response = error_response(500, "internal_server_error", "Internal server error")
-    else:
-        response = error_response(401, "unauthorized", "A valid bearer API key is required")
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception("Unhandled request error")
+        response = error_response(500, "internal_server_error", "Internal server error")
     response.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.1f}"
     return response
 
