@@ -9,7 +9,6 @@
   {% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
   {% if err %}<p class="msg err">{{ err }}</p>{% endif %}
 
-<<<<<<< HEAD
   <section class="card team-live" aria-labelledby="live-heading">
     <h2 id="live-heading">Live test status</h2>
     <p id="now">Checking what is running.</p>
@@ -23,47 +22,13 @@
           <label for="url">Your airline's base URL</label>
           <input id="url" type="url" name="url" value="{{ team.url }}" placeholder="https://your-team.trycloudflare.com">
         </div>
-        <div class="field">
-          <label for="key">API key</label>
-          {% if key_mask %}<p id="key-hint" class="small muted team-field-hint">Saved as <span class="mono">{{ key_mask }}</span>. Leave blank to keep it.</p>{% endif %}
-          <input id="key" type="password" name="api_key" autocomplete="off" placeholder="The key your server expects" {% if key_mask %}aria-describedby="key-hint"{% endif %}>
-        </div>
         <button type="submit">Save connection</button>
-=======
-  <section class="card">
-    <h2 style="margin-top:0">Connection</h2>
-    <form method="post" action="/t/{{ token }}/settings">
-      <div class="field">
-        <label for="url">Your airline's base URL</label>
-        <input id="url" type="url" name="url" value="{{ team.url }}" placeholder="Your airline URL">
-      </div>
-      <button type="submit">Save</button>
-    </form>
-    <p class="small" style="margin-bottom:0">
-      {% if not team.url %}<span class="muted">No URL saved yet.</span>
-      {% elif pending %}<span class="warn">Your URL is waiting for approval.</span> Your instructor approves each new URL before Flight Control calls it.
-      {% else %}<span class="ok">Your URL is approved.</span>{% endif %}
-      Approval only means Flight Control is allowed to call this URL. The call log below shows whether your server actually answers.
-    </p>
-  </section>
-
-  <section class="card" style="margin-top:16px">
-    <h2 style="margin-top:0">Practice runs</h2>
-    <p class="small muted" style="margin-top:0">Runs started here count as practice. Your instructor runs the official tests.</p>
-    <div id="now" class="small muted" style="margin-bottom:12px">Checking what is running.</div>
-    <div class="buttons" style="margin-bottom:14px">
-      <form class="inline" method="post" action="/t/{{ token }}/steady">
-        <input type="hidden" name="on" value="{{ 0 if team.steady else 1 }}">
-        <button type="submit" class="{{ '' if team.steady else 'ghost' }}" {% if not ready %}disabled{% endif %}>
-          {{ "Stop test 1 (steady)" if team.steady else "Start test 1 (steady)" }}</button>
->>>>>>> upstream/main
       </form>
       <div class="team-connection-status">
         <ul class="team-badges" aria-label="Connection status">
           {% if not team.url %}<li class="pill">No URL saved</li>
           {% elif pending %}<li class="pill warn">URL awaiting approval</li>
           {% else %}<li class="pill ok">URL approved</li>{% endif %}
-          {% if team.api_key %}<li class="pill ok">API key saved</li>{% else %}<li class="pill warn">No API key saved</li>{% endif %}
         </ul>
         {% if pending %}<p class="small muted">Your instructor must approve each new URL before Flight Control calls it.</p>
         {% elif team.url %}<p class="small muted">Check the call log below to see if your server answers.</p>{% endif %}
@@ -92,13 +57,12 @@
             <input type="hidden" name="test" value="{{ t }}">
             <button type="submit" class="ghost" {% if not ready or active or practice_left == 0 %}disabled{% endif %}>Test {{ t }} {{ TEST_NAMES[t] }}</button>
           </form>
-<<<<<<< HEAD
           <p class="small muted">{{ what[t] }}</p>
         </li>
         {% endfor %}
       </ul>
       <p class="small muted team-practice-note">
-        {% if not ready %}You can start a test once your URL is approved and your API key is saved.
+        {% if not ready %}You can start a test once your URL is approved.
         {% elif active %}A run is queued or running. You can start another when it finishes.
         {% elif practice_left == 0 %}You have used today's runs. Each one comes back 24 hours after it was queued.
         {% else %}<strong class="team-count">{{ practice_left }}</strong> practice run{{ 's' if practice_left != 1 else '' }} available in your rolling 24-hour window.{% endif %}
@@ -116,20 +80,6 @@
         <tbody id="calls"><tr><td colspan="4" class="empty">No calls yet. Start test 1 to see them.</td></tr></tbody>
       </table>
     </div>
-=======
-        </td>
-        <td class="muted">{{ what[t] }}</td>
-      </tr>
-      {% endfor %}
-    </table>
-    <p class="small muted" style="margin-bottom:0">
-      {% if not ready %}The buttons start working once your URL is approved.
-      {% elif active %}A run is already queued or running. The buttons come back when it finishes.
-      {% elif practice_left == 0 %}You have used today's runs. Each one comes back 24 hours after it was queued.
-      {% else %}{{ practice_left }} runs left in the last 24 hours.{% endif %}
-      The full rules for every test are in the <a href="/#tests">contract</a>. You can run the same tests on your own machine at any time.
-    </p>
->>>>>>> upstream/main
   </section>
 
   <section class="team-log" aria-labelledby="runs-heading">
