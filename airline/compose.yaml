@@ -12,13 +12,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-standby:
+        condition: service_healthy
     restart: unless-stopped
+  # Booking database primary. Commits wait for db-standby (synchronous replication).
   db:
     image: postgres:17
     environment:
       POSTGRES_DB: airline
       POSTGRES_USER: airline
       POSTGRES_PASSWORD: ${AIRLINE_DB_PASSWORD:-local-airline-db}
+      REPLICATION_PASSWORD: ${AIRLINE_REPLICATION_PASSWORD:-local-airline-replication}
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "airline", "-d", "airline"]
       interval: 2s
@@ -26,6 +30,24 @@ services:
       retries: 15
     volumes:
       - airline_data:/var/lib/postgresql/data
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
+  # Synchronous hot standby of the booking database.
+  db-standby:
+    image: postgres:17
+    entrypoint: ["bash", "/standby-entrypoint.sh"]
+    environment:
+      REPLICATION_PASSWORD: ${AIRLINE_REPLICATION_PASSWORD:-local-airline-replication}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "airline", "-d", "airline"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - airline_standby_data:/var/lib/postgresql/data
+      - ./postgres/standby-entrypoint.sh:/standby-entrypoint.sh:ro
   tunnel:
     image: cloudflare/cloudflared:2026.9.2
     command: tunnel --no-autoupdate --url http://app:8080
@@ -36,3 +58,4 @@ services:
 
 volumes:
   airline_data:
+  airline_standby_data:

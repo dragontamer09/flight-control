@@ -17,8 +17,11 @@ From the `airline/` directory, run:
 docker compose up -d --build
 ```
 
-This builds the API, starts PostgreSQL 17, and starts the API. Compose waits
-for PostgreSQL before it starts the API. No other step is needed.
+This builds the API and starts the booking database as two PostgreSQL 17
+servers: a primary (`db`) and a synchronous standby (`db-standby`). Then it
+starts the API. Compose waits for both database servers before it starts the
+API. No other step is needed. See
+[Booking database replication](#booking-database-replication).
 
 Check that the API is up. Replace `8080` with your `AIRLINE_PORT` if you changed
 it. The check fails with a 503 when the API cannot reach PostgreSQL.
@@ -74,8 +77,67 @@ docker compose down -v
 docker compose up -d --build
 ```
 
-`docker compose down -v` deletes the `airline_data` volume. Use plain
-`docker compose down` to stop the stack and keep the data.
+`docker compose down -v` deletes the `airline_data` and `airline_standby_data`
+volumes. Use plain `docker compose down` to stop the stack and keep the data.
+
+## Booking database replication
+
+The booking database runs as a primary (`db`) and a hot standby (`db-standby`).
+Each server has its own volume. The API connects only to the primary.
+
+- On an empty volume, the primary runs
+  [postgres/primary-init.sh](postgres/primary-init.sh). It creates the
+  `replicator` role and the `standby_slot` replication slot, and it sets
+  `synchronous_standby_names = 'FIRST 1 (standby)'` and
+  `synchronous_commit = on`.
+- On an empty volume, the standby runs
+  [postgres/standby-entrypoint.sh](postgres/standby-entrypoint.sh). It copies the
+  primary with `pg_basebackup` and then streams changes from the primary as
+  `application_name=standby`.
+
+Check that the standby is synchronous:
+
+```sh
+docker compose exec db psql -U airline -d airline -c "SELECT application_name, state, sync_state FROM pg_stat_replication;"
+```
+
+The result is one row: `standby | streaming | sync`.
+
+A commit on the primary returns only after the standby has flushed the commit
+to disk. If the standby is down, every commit waits:
+
+- The transaction waits in `pg_stat_activity` with `wait_event = 'SyncRep'`.
+  Other sessions do not see its changes.
+- Holds, bookings, cancellations and `/admin/reset` do not answer until the
+  standby is back. Searches and `GET /health` still answer.
+- When the standby starts again, it catches up from the replication slot, and
+  the waiting commits complete.
+
+To see this, stop the standby, write on the primary, and start the standby
+again:
+
+```sh
+docker compose stop db-standby
+docker compose exec db psql -U airline -d airline -c "CREATE TABLE replication_probe (at timestamptz);"
+docker compose start db-standby
+docker compose exec db psql -U airline -d airline -c "DROP TABLE replication_probe;"
+```
+
+The `CREATE TABLE` command does not return until `docker compose start
+db-standby` runs in another terminal. On 2026-12-09, an insert in this state
+waited in `SyncRep` until the standby started, then returned in 7 s.
+
+`statement_timeout` does not end this wait. A cancel does, for example
+`pg_cancel_backend(pid)` or Ctrl+C in `psql`. The transaction then stays
+committed on the primary but possibly not on the standby, and PostgreSQL
+prints:
+
+```text
+WARNING:  canceling wait for synchronous replication due to user request
+DETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.
+```
+
+Treat that outcome as unknown.
 
 ## Public URL (optional)
 
@@ -114,13 +176,15 @@ Compose. The defaults are for local development.
 | --- | --- | --- |
 | `AIRLINE_PORT` | `8080` | Host port. Use `http://localhost:<port>` as the local base URL. |
 | `AIRLINE_DB_PASSWORD` | `local-airline-db` | Password used by the API and when PostgreSQL initializes a fresh volume. |
+| `AIRLINE_REPLICATION_PASSWORD` | `local-airline-replication` | Password of the `replicator` role. It is set when the primary initializes a fresh volume. |
 
 Compose publishes only the API on loopback. Changing the database password
 variable on an existing volume also requires changing the password of the
 PostgreSQL role.
 
 Compose restarts the API container if its process exits. The `airline_data`
-volume survives `docker compose down` and a later `docker compose up`.
+and `airline_standby_data` volumes survive `docker compose down` and a later
+`docker compose up`.
 
 ## Stack decision for the paper
 
