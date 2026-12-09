@@ -6,7 +6,7 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1  # Git Bash on Windows: keep container paths as written
 
 port=${AIRLINE_PORT:-8080}
-stamp() { date -u +%H:%M:%S.%3N; }
+stamp() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
 
 echo "$(stamp) stop the primary (db)"
 docker compose stop db
