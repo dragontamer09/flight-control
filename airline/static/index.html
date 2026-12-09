@@ -18,21 +18,17 @@ p { line-height: 1.5; } .hint { color: #516272; font-size: 14px; } .result { bor
 <body>
 <header><h1>Flight reservations</h1></header>
 <main>
-<section><h2>API access</h2><label>API key <input id="api-key" type="password" value="local-airline-key" autocomplete="off"></label><p class="hint">The key is saved in this browser and sent with each request.</p></section>
 <section><h2>Search flights</h2><form id="search-form"><label>Origin <input name="origin" value="BOI" maxlength="3" required></label><label>Destination <input name="destination" value="JFK" maxlength="3" required></label><label>Departure date <input name="date" type="date" required></label><label>Passengers <input name="passengers" type="number" min="1" max="9" value="1" required></label><button>Search</button></form><div id="search-message" role="status"></div><div id="results"></div></section>
 <section id="hold-section" hidden><h2>Complete your booking</h2><div id="hold-details"></div><form id="booking-form"><div id="passenger-fields"></div><label>Payment token <input name="payment_token" required></label><button>Book flight</button></form><div id="booking-message" role="status"></div></section>
 <section><h2>Find or cancel a booking</h2><form id="lookup-form"><label>Booking ID <input name="booking_id" required></label><button>Find booking</button><button id="cancel-button" type="button">Cancel booking</button></form><div id="lookup-message" role="status"></div></section>
 </main>
 <script>
 const $ = selector => document.querySelector(selector);
-const keyInput = $('#api-key');
-try { keyInput.value = localStorage.getItem('airline-api-key') || keyInput.value; } catch (_) {}
-keyInput.addEventListener('input', () => { try { localStorage.setItem('airline-api-key', keyInput.value); } catch (_) {} });
 const random = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 const money = cents => new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'}).format(cents / 100);
 function message(element, text, error = false) { element.textContent = text; element.className = text ? `message${error ? ' error' : ''}` : ''; }
 async function api(path, options = {}) {
-  const response = await fetch(path, {...options, headers: {'Authorization': `Bearer ${keyInput.value}`, ...(options.body ? {'Content-Type': 'application/json'} : {})}});
+  const response = await fetch(path, {...options, headers: options.body ? {'Content-Type': 'application/json'} : {}});
   let data; try { data = await response.json(); } catch (_) { throw new Error(`Request failed (${response.status})`); }
   if (!response.ok) throw new Error([data.error, data.detail].filter(Boolean).join(': ') || `Request failed (${response.status})`);
   return data;

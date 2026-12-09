@@ -6,10 +6,8 @@ travelers. It calls these endpoints on your server, checks every answer
 against the catalog, and keeps its own record of every booking it was told
 about so it can audit you afterwards.
 
-You run Flight Control on your own computer against your own server on
-`localhost`. The class site at https://flights.enochlev.com shows this contract
-and gives each team a private page where it can also run the tests through a
-tunnel. Runs on your own machine never show up there.
+Run Flight Control on your own computer against your airline server at
+`localhost`. You do not need a public URL or a tunnel.
 
 How you build the system behind the API is up to you. That includes which
 database holds what, how you index it and how you keep it correct under load.
@@ -44,7 +42,7 @@ uv run --with fastapi --with uvicorn uvicorn examples.toy_airline:app --port 808
 call go by.
 
 ```
-uv run flightcontrol test --url http://localhost:8080 --key toy-key-123 --test 1 --verbose
+uv run flightcontrol test --url http://localhost:8080 --test 1 --verbose
 ```
 
 Each line is one call, its status and how long it took. If your server is not
@@ -56,7 +54,7 @@ back. Even if something did restart it, every booking it kept in memory would
 be gone. Your airline has to come back on its own with every booking intact.
 
 ```
-uv run flightcontrol test --url http://localhost:8080 --key toy-key-123 --test 4
+uv run flightcontrol test --url http://localhost:8080 --test 4
 ```
 
 **Step 5.** Build your own airline that serves the same endpoints, start it on
@@ -64,8 +62,7 @@ a port, and point `--url` at it.
 
 ## A worked example
 
-One traveler, start to finish. Every request also carries the
-`Authorization` header.
+One traveler, start to finish.
 
 ```
 GET /search?origin=BOI&destination=JFK&date=2027-03-15&passengers=2
@@ -88,9 +85,6 @@ given back by the cancel.
 
 ## Basics
 
-- Every request carries `Authorization: Bearer <your API key>`. Reject
-  requests without it with `401`. You pick the key and enter it on your
-  team page. Treat it as low value and change it if it leaks.
 - Bodies are JSON. Times are UTC in ISO 8601 with a `Z`, for example
   `2027-03-15T14:05:00Z`. Dates are `YYYY-MM-DD`. Money is integer cents.
 - Errors return a JSON body `{"error": "<code>", "detail": "<text>"}` with the
@@ -98,7 +92,7 @@ given back by the cancel.
   wrong type returns `422`.
 - Every response must include a `Server-Timing` header with your handling
   time, for example `Server-Timing: app;dur=12.4` (milliseconds). Test 2
-  scores this number so that tunnel and Wi-Fi delay do not count against you.
+  uses this number to measure time spent in your server.
 - Flight Control waits at most 2 seconds for a response. A request that times
   out is treated as **unknown**, not failed. Flight Control will retry unknown
   bookings with the same idempotency key before it audits you.
@@ -314,7 +308,7 @@ start again on its own (a Docker restart policy does this). Stay down for
 about 30 seconds and be healthy again within 60 seconds of the request, with a
 new `boot_id`. Flight Control checks `/health` every second, and it has to see
 your server down at least once, so a new `boot_id` without going down does not
-count. Keep your tunnel running while the app restarts.
+count. Your app must return at the same URL after it restarts.
 Every booking you confirmed before the restart must still be there after it,
 with the same status, flights, passengers and total.
 Whether your database also crashes, and how it recovers, is something you
@@ -361,7 +355,7 @@ flights, seeds and timing.
 ## Running the tests yourself
 
 ```
-uv run flightcontrol test --url http://localhost:8080 --key <your key> --test 3
+uv run flightcontrol test --url http://localhost:8080 --test 3
 ```
 
 At the end it prints the score, every rule that failed, why travelers failed,

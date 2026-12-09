@@ -14,13 +14,12 @@ import httpx
 import pytest
 
 URL = os.environ.get("AIRLINE_URL", "http://localhost:8081")
-KEY = os.environ.get("AIRLINE_API_KEY", "local-airline-key")
 CATALOG = Path(__file__).parents[1] / "catalog" / "flights.csv"
 
 
 @pytest.fixture(scope="module")
 def client():
-    with httpx.Client(base_url=URL, headers={"Authorization": f"Bearer {KEY}"}, timeout=10) as c:
+    with httpx.Client(base_url=URL, timeout=10) as c:
         try:
             c.get("/health")
         except httpx.TransportError:

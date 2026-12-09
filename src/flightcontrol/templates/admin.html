@@ -28,7 +28,6 @@
             <h3>{{ t.name }}</h3>
             <p class="admin-status">
               {% if t.is_house %}<span class="pill">House</span>{% endif %}
-              <span class="pill {{ 'ok' if t.api_key else 'warn' }}">{{ "Key set" if t.api_key else "Key missing" }}</span>
             </p>
             {% if not t.is_house %}<button class="ghost copy" type="button" data-link="{{ public_url }}/t/{{ t.token }}">Copy link</button>{% endif %}
           </div>

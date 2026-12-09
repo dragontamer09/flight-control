@@ -22,11 +22,6 @@
           <label for="url">Your airline's base URL</label>
           <input id="url" type="url" name="url" value="{{ team.url }}" placeholder="https://your-team.trycloudflare.com">
         </div>
-        <div class="field">
-          <label for="key">API key</label>
-          {% if key_mask %}<p id="key-hint" class="small muted team-field-hint">Saved as <span class="mono">{{ key_mask }}</span>. Leave blank to keep it.</p>{% endif %}
-          <input id="key" type="password" name="api_key" autocomplete="off" placeholder="The key your server expects" {% if key_mask %}aria-describedby="key-hint"{% endif %}>
-        </div>
         <button type="submit">Save connection</button>
       </form>
       <div class="team-connection-status">
@@ -34,7 +29,6 @@
           {% if not team.url %}<li class="pill">No URL saved</li>
           {% elif pending %}<li class="pill warn">URL awaiting approval</li>
           {% else %}<li class="pill ok">URL approved</li>{% endif %}
-          {% if team.api_key %}<li class="pill ok">API key saved</li>{% else %}<li class="pill warn">No API key saved</li>{% endif %}
         </ul>
         {% if pending %}<p class="small muted">Your instructor must approve each new URL before Flight Control calls it.</p>
         {% elif team.url %}<p class="small muted">Check the call log below to see if your server answers.</p>{% endif %}
@@ -68,7 +62,7 @@
         {% endfor %}
       </ul>
       <p class="small muted team-practice-note">
-        {% if not ready %}You can start a test once your URL is approved and your API key is saved.
+        {% if not ready %}You can start a test once your URL is approved.
         {% elif active %}A run is queued or running. You can start another when it finishes.
         {% elif practice_left == 0 %}You have used today's runs. Each one comes back 24 hours after it was queued.
         {% else %}<strong class="team-count">{{ practice_left }}</strong> practice run{{ 's' if practice_left != 1 else '' }} available in your rolling 24-hour window.{% endif %}
@@ -158,8 +152,6 @@
       wasActive = !!s.active;
       const lastOk = calls.slice().reverse().find(c => c.s >= 200 && c.s < 300);
       if (lastOk) box.textContent += ` Last successful answer from your server at ${new Date(lastOk.t * 1000).toLocaleTimeString([], {hour12: false})}.`;
-      const last = calls[calls.length - 1];
-      if (last && (last.s === 401 || last.s === 403)) box.textContent += " Your server is refusing Flight Control's API key, so check that the key saved here matches your server.";
       failures = 0;
     } catch (e) {
       failures += 1;

@@ -32,7 +32,7 @@ class UnsafeURL(ValueError):
 
 
 def allowed_suffixes() -> list[str]:
-    raw = os.environ.get("FC_ALLOWED_HOST_SUFFIXES", "trycloudflare.com,enochlev.com")
+    raw = os.environ.get("FC_ALLOWED_HOST_SUFFIXES", "")
     return [s.strip().lower().lstrip(".") for s in raw.split(",") if s.strip()]
 
 
@@ -50,8 +50,11 @@ def check_url(url: str, *, allow_private: bool = False) -> str:
     if parts.username or parts.password:
         raise UnsafeURL("URL may not contain a user name or password")
     if not allow_private:
-        if not any(host == s or host.endswith("." + s) for s in allowed_suffixes()):
-            raise UnsafeURL(f"host must end in one of: {', '.join(allowed_suffixes())}")
+        suffixes = allowed_suffixes()
+        if not suffixes:
+            raise UnsafeURL("No airline domains have been configured for hosted runs")
+        if not any(host == s or host.endswith("." + s) for s in suffixes):
+            raise UnsafeURL(f"host must end in one of: {', '.join(suffixes)}")
         try:
             infos = socket.getaddrinfo(host, parts.port or 443, proto=socket.IPPROTO_TCP)
         except socket.gaierror as e:
@@ -79,14 +82,14 @@ class Resp:
 
 
 class TeamClient:
-    def __init__(self, base_url: str, api_key: str, *, max_connections: int = 64,
+    def __init__(self, base_url: str, *, max_connections: int = 64,
                  timeout: float = TIMEOUT_S, on_call=None, transport=None) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.on_call = on_call  # called with (method, path, Resp) after every request
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
-            headers={"Authorization": f"Bearer {api_key}", "User-Agent": USER_AGENT},
+            headers={"User-Agent": USER_AGENT},
             timeout=httpx.Timeout(timeout, connect=timeout),
             limits=httpx.Limits(max_connections=max_connections,
                                 max_keepalive_connections=max_connections),

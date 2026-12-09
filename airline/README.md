@@ -24,20 +24,17 @@ Check that the API is up. Replace `8080` with your `AIRLINE_PORT` if you changed
 it. The check fails with a 503 when the API cannot reach PostgreSQL.
 
 ```sh
-curl -fsS -H 'Authorization: Bearer local-airline-key' http://localhost:8080/health
+curl -fsS http://localhost:8080/health
 ```
 
-## URL and API key
+## URL
 
-- Base URL: `http://localhost:8080`.
-- API key: `local-airline-key`. Every API request sends
-  `Authorization: Bearer <key>`.
+The base URL is `http://localhost:8080`. The API does not require a key.
 
-To use another port or key, create `airline/.env`:
+To use another port, create `airline/.env`:
 
 ```sh
 AIRLINE_PORT=8085
-AIRLINE_API_KEY=your-own-key
 ```
 
 Then run `docker compose up -d --build` again. The table below lists every
@@ -46,19 +43,18 @@ setting.
 ## Front end
 
 Open `http://localhost:8080/ui` in a browser. The page searches flights and
-makes reservations. The page loads without a key. Enter the API key on the
-page; the browser stores it and sends it with each request.
+makes reservations.
 
 ## Run the Flight Control tests
 
 From the repo root, run one test at a time:
 
 ```sh
-uv run flightcontrol test --url http://localhost:8080 --key local-airline-key --test 1
+uv run flightcontrol test --url http://localhost:8080 --test 1
 ```
 
 Change `--test 1` to `--test 2`, `3`, `4`, or `5` to run the other tests. Use
-your own `--url` and `--key` if you changed them. Add `--json` for
+your own `--url` if you changed the port. Add `--json` for
 machine-readable output. Test 1 runs for 2 minutes. Use `--minutes <n>` to
 change that.
 
@@ -68,7 +64,7 @@ Delete all bookings and holds, and keep the flights. Replace `8080` with your
 `AIRLINE_PORT` if you changed it:
 
 ```sh
-curl -fsS -X POST -H 'Authorization: Bearer local-airline-key' http://localhost:8080/admin/reset
+curl -fsS -X POST http://localhost:8080/admin/reset
 ```
 
 Delete the database volume and all data. Then start again:
@@ -86,20 +82,22 @@ docker compose up -d --build
 Plain `docker compose up` keeps the airline local only. To make it reachable
 over the internet, use the `tunnel` profile. It runs a Cloudflare quick tunnel.
 
-1. Set your own `AIRLINE_API_KEY` in `airline/.env` first.
-2. Start the airline with the tunnel:
+The API has no key, so anyone with the tunnel URL can call every endpoint,
+including `/admin/reset`. Run the tunnel only while you need it.
+
+1. Start the airline with the tunnel:
 
    ```sh
    docker compose --profile tunnel up -d
    ```
 
-3. Find the public URL. It has the form `https://<random>.trycloudflare.com`:
+2. Find the public URL. It has the form `https://<random>.trycloudflare.com`:
 
    ```sh
    docker compose logs tunnel
    ```
 
-4. Submit that URL on the team page of the class site. The instructor must
+3. Submit that URL on the team page of the class site. The instructor must
    approve the exact URL. The class site only accepts `https` hosts under
    `trycloudflare.com`.
 
@@ -114,7 +112,6 @@ Compose. The defaults are for local development.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AIRLINE_API_KEY` | `local-airline-key` | Bearer key the client sends. Set your own key before exposing the API through a tunnel. |
 | `AIRLINE_PORT` | `8080` | Host port. Use `http://localhost:<port>` as the local base URL. |
 | `AIRLINE_DB_PASSWORD` | `local-airline-db` | Password used by the API and when PostgreSQL initializes a fresh volume. |
 
@@ -136,8 +133,7 @@ volume survives `docker compose down` and a later `docker compose up`.
 
 ## Shared API behavior
 
-Every request requires the configured bearer key, except `GET /ui`, the static
-front-end page. Errors use string `error` and `detail` fields, including
+Requests need no API key. Errors use string `error` and `detail` fields, including
 validation errors (`422`), unknown routes (`404`), and unexpected failures
 (`500`). Unexpected failures are logged on the server; their details are not
 returned to clients. Every response includes
