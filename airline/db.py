@@ -6,6 +6,10 @@ from psycopg_pool import ConnectionPool
 
 CATALOG_DIR = Path(__file__).parent / "catalog"
 LOAD_LOCK_ID = 4340
+FLIGHT_COLUMNS = (
+    "flight_id, flight_number, origin, destination, scheduled_departure, scheduled_arrival, "
+    "origin_local_date, capacity, base_fare_cents, distance_mi"
+)
 
 # Opened by the app lifespan; every module takes connections from here.
 # check_connection drops connections to a primary that has gone away (failover).
@@ -96,12 +100,21 @@ def copy_csv(connection, table, path):
                     copy.write(chunk)
 
 
+def flight_catalog_paths():
+    return [CATALOG_DIR / "flights.csv", *sorted(CATALOG_DIR.glob("flights-[0-9][0-9][0-9][0-9].csv"))]
+
+
 def load_catalog():
-    """Create the tables and load the catalog once. Later starts change nothing."""
+    """Load the base schedule and any extra years, preserving existing seat state."""
     with psycopg.connect() as connection:
         connection.execute("SELECT pg_advisory_xact_lock(%s)", (LOAD_LOCK_ID,))
         connection.execute(SCHEMA)
-        if not connection.execute("SELECT EXISTS (SELECT 1 FROM flights)").fetchone()[0]:
+        if not connection.execute("SELECT EXISTS (SELECT 1 FROM airports)").fetchone()[0]:
             copy_csv(connection, "airports", CATALOG_DIR / "airports.csv")
-            copy_csv(connection, "flights", CATALOG_DIR / "flights.csv")
+        connection.execute(f"CREATE TEMP TABLE catalog_load ON COMMIT DROP AS SELECT {FLIGHT_COLUMNS} FROM flights WITH NO DATA")
+        for path in flight_catalog_paths():
+            copy_csv(connection, "catalog_load", path)
+        connection.execute(
+            f"INSERT INTO flights ({FLIGHT_COLUMNS}) SELECT * FROM catalog_load ON CONFLICT (flight_id) DO NOTHING"
+        )
         connection.execute(SEAT_SCHEMA)

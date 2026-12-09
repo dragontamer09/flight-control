@@ -7,7 +7,7 @@ import csv
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from db import CATALOG_DIR, pool
+from db import CATALOG_DIR, flight_catalog_paths, pool
 
 router = APIRouter()
 airports = set()
@@ -19,13 +19,17 @@ connection_times = {}
 def load_search_catalog():
     with (CATALOG_DIR / 'airports.csv').open(newline='') as source:
         airports.update(row['code'] for row in csv.DictReader(source))
-    with (CATALOG_DIR / 'flights.csv').open(newline='') as source:
-        for row in csv.DictReader(source):
-            row['departure_time'] = datetime.fromisoformat(row['scheduled_departure'].replace('Z', '+00:00'))
-            row['arrival_time'] = datetime.fromisoformat(row['scheduled_arrival'].replace('Z', '+00:00'))
-            row['base_fare_cents'] = int(row['base_fare_cents'])
-            first_flights[(row['origin'], row['origin_local_date'])].append(row)
-            connections[(row['origin'], row['destination'])].append(row)
+    first_flights.clear()
+    connections.clear()
+    connection_times.clear()
+    for path in flight_catalog_paths():
+        with path.open(newline='') as source:
+            for row in csv.DictReader(source):
+                row['departure_time'] = datetime.fromisoformat(row['scheduled_departure'].replace('Z', '+00:00'))
+                row['arrival_time'] = datetime.fromisoformat(row['scheduled_arrival'].replace('Z', '+00:00'))
+                row['base_fare_cents'] = int(row['base_fare_cents'])
+                first_flights[(row['origin'], row['origin_local_date'])].append(row)
+                connections[(row['origin'], row['destination'])].append(row)
     for key, flights in connections.items():
         flights.sort(key=lambda flight: flight['departure_time'])
         connection_times[key] = [flight['departure_time'] for flight in flights]

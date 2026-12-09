@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 .env
+airline/catalog/flights-*.csv
 data/
 *.sqlite3*
 # Private to the instructor. Lives in the flight-control-house repository.

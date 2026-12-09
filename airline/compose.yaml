@@ -40,7 +40,7 @@ services:
       retries: 15
     volumes:
       - airline_data:/var/lib/postgresql/data
-      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro,z
   # Synchronous hot standby of the booking database.
   db-standby:
     image: postgres:17
@@ -60,7 +60,7 @@ services:
         condition: service_healthy
     volumes:
       - airline_standby_data:/var/lib/postgresql/data
-      - ./postgres/standby-entrypoint.sh:/standby-entrypoint.sh:ro
+      - ./postgres/standby-entrypoint.sh:/standby-entrypoint.sh:ro,z
   tunnel:
     image: cloudflare/cloudflared:2026.9.2
     command: tunnel --no-autoupdate --url http://app:8080

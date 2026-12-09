@@ -30,6 +30,21 @@ it. The check fails with a 503 when the API cannot reach PostgreSQL.
 curl -fsS http://localhost:8080/health
 ```
 
+## Add a second catalog year
+
+The checked-in `airline/catalog/flights.csv` remains the 2027 grader catalog.
+From the repository root, generate the 2028 schedule and rebuild the API:
+
+```sh
+uv run python -c "from pathlib import Path; from flightcontrol.catalog import generate; Path('airline/catalog/flights-2028.csv').write_bytes(generate(2028).to_csv().encode())"
+docker compose -f airline/compose.yaml up -d --build
+```
+
+The loader imports `flights.csv` and every `flights-YYYY.csv` in `airline/catalog/`.
+It adds flights missing from the database and preserves existing holds, bookings,
+and sold seats. Search covers both years, including connections whose legs depart
+in different years. Generated yearly CSVs are ignored by Git.
+
 ## URL
 
 The base URL is `http://localhost:8080`. The API does not require a key.
