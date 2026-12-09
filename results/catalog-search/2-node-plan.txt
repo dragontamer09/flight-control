@@ -1,0 +1,78 @@
+catalog-a: {'flights': 175392, 'table_and_indexes_bytes': 33554432} · PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)
+catalog-b: {'flights': 175392, 'table_and_indexes_bytes': 33685504} · PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)
+
+BOI -> JFK on 2027-03-15: first legs on catalog-b
+Bitmap Heap Scan on flights  (cost=4.37..31.24 rows=7 width=39) (actual time=0.015..0.020 rows=8 loops=1)
+  Recheck Cond: ((origin = 'BOI'::text) AND (origin_local_date = '2027-03-15'::date))
+  Heap Blocks: exact=3
+  Buffers: shared hit=5
+  ->  Bitmap Index Scan on flights_origin_date  (cost=0.00..4.37 rows=7 width=0) (actual time=0.010..0.010 rows=8 loops=1)
+        Index Cond: ((origin = 'BOI'::text) AND (origin_local_date = '2027-03-15'::date))
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=30
+Planning Time: 0.059 ms
+Execution Time: 0.028 ms
+
+Second legs on catalog-b (8 windows)
+Nested Loop  (cost=6.78..3210.76 rows=1229 width=59) (actual time=0.020..0.044 rows=4 loops=1)
+  Buffers: shared hit=27
+  ->  Function Scan on leg  (cost=0.01..0.09 rows=8 width=80) (actual time=0.009..0.010 rows=8 loops=1)
+  ->  Bitmap Heap Scan on flights f  (cost=6.77..399.79 rows=154 width=39) (actual time=0.004..0.004 rows=0 loops=8)
+        Recheck Cond: ((origin = leg.origin) AND (destination = 'JFK'::text) AND (scheduled_departure >= leg.earliest) AND (scheduled_departure <= leg.latest))
+        Heap Blocks: exact=3
+        Buffers: shared hit=27
+        ->  Bitmap Index Scan on flights_connection  (cost=0.00..6.73 rows=154 width=0) (actual time=0.003..0.003 rows=0 loops=8)
+              Index Cond: ((origin = leg.origin) AND (destination = 'JFK'::text) AND (scheduled_departure >= leg.earliest) AND (scheduled_departure <= leg.latest))
+              Buffers: shared hit=24
+Planning:
+  Buffers: shared hit=212
+Planning Time: 0.202 ms
+Execution Time: 0.056 ms
+
+LAX -> ATL on 2027-12-31: first legs on catalog-a
+Bitmap Heap Scan on flights  (cost=4.79..175.46 rows=48 width=39) (actual time=0.029..0.037 rows=52 loops=1)
+  Recheck Cond: ((origin = 'LAX'::text) AND (origin_local_date = '2027-12-31'::date))
+  Heap Blocks: exact=3
+  Buffers: shared hit=5
+  ->  Bitmap Index Scan on flights_origin_date  (cost=0.00..4.78 rows=48 width=0) (actual time=0.019..0.020 rows=52 loops=1)
+        Index Cond: ((origin = 'LAX'::text) AND (origin_local_date = '2027-12-31'::date))
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=30
+Planning Time: 0.091 ms
+Execution Time: 0.050 ms
+
+Second legs on catalog-a (16 windows)
+Hash Join  (cost=0.37..4581.48 rows=2019 width=59) (actual time=4.803..9.765 rows=10 loops=1)
+  Hash Cond: (f.origin = leg.origin)
+  Join Filter: ((f.scheduled_departure >= leg.earliest) AND (f.scheduled_departure <= leg.latest))
+  Rows Removed by Join Filter: 61378
+  Buffers: shared hit=2048
+  ->  Seq Scan on flights f  (cost=0.00..4240.40 rows=18171 width=39) (actual time=0.005..6.635 rows=18166 loops=1)
+        Filter: (destination = 'ATL'::text)
+        Rows Removed by Filter: 157226
+        Buffers: shared hit=2048
+  ->  Hash  (cost=0.17..0.17 rows=16 width=80) (actual time=0.019..0.019 rows=16 loops=1)
+        Buckets: 1024  Batches: 1  Memory Usage: 10kB
+        ->  Function Scan on leg  (cost=0.01..0.17 rows=16 width=80) (actual time=0.013..0.014 rows=16 loops=1)
+Planning:
+  Buffers: shared hit=212
+Planning Time: 0.210 ms
+Execution Time: 9.780 ms
+
+Second legs on catalog-b (30 windows)
+Hash Join  (cost=0.69..4566.21 rows=1927 width=59) (actual time=4.754..9.886 rows=13 loops=1)
+  Hash Cond: (f.origin = leg.origin)
+  Join Filter: ((f.scheduled_departure >= leg.earliest) AND (f.scheduled_departure <= leg.latest))
+  Rows Removed by Join Filter: 69412
+  Buffers: shared hit=2048
+  ->  Seq Scan on flights f  (cost=0.00..4240.40 rows=17340 width=39) (actual time=0.003..6.461 rows=17330 loops=1)
+        Filter: (destination = 'ATL'::text)
+        Rows Removed by Filter: 158062
+        Buffers: shared hit=2048
+  ->  Hash  (cost=0.31..0.31 rows=30 width=80) (actual time=0.020..0.020 rows=30 loops=1)
+        Buckets: 1024  Batches: 1  Memory Usage: 11kB
+        ->  Function Scan on leg  (cost=0.01..0.31 rows=30 width=80) (actual time=0.013..0.015 rows=30 loops=1)
+Planning Time: 0.082 ms
+Execution Time: 9.896 ms

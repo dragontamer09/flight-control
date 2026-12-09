@@ -1,0 +1,61 @@
+catalog-a: {'flights': 350784, 'table_and_indexes_bytes': 68263936} · PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)
+
+BOI -> JFK on 2027-03-15: first legs on catalog-a
+Bitmap Heap Scan on flights  (cost=4.49..31.72 rows=7 width=39) (actual time=0.021..0.024 rows=8 loops=1)
+  Recheck Cond: ((origin = 'BOI'::text) AND (origin_local_date = '2027-03-15'::date))
+  Heap Blocks: exact=4
+  Buffers: shared hit=7
+  ->  Bitmap Index Scan on flights_origin_date  (cost=0.00..4.49 rows=7 width=0) (actual time=0.017..0.017 rows=8 loops=1)
+        Index Cond: ((origin = 'BOI'::text) AND (origin_local_date = '2027-03-15'::date))
+        Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=30
+Planning Time: 0.077 ms
+Execution Time: 0.031 ms
+
+Second legs on catalog-a (8 windows)
+Nested Loop  (cost=7.59..4761.81 rows=1655 width=59) (actual time=0.038..0.070 rows=4 loops=1)
+  Buffers: shared hit=28
+  ->  Function Scan on leg  (cost=0.01..0.09 rows=8 width=80) (actual time=0.010..0.010 rows=8 loops=1)
+  ->  Bitmap Heap Scan on flights f  (cost=7.58..593.14 rows=207 width=39) (actual time=0.007..0.007 rows=0 loops=8)
+        Recheck Cond: ((origin = leg.origin) AND (destination = 'JFK'::text) AND (scheduled_departure >= leg.earliest) AND (scheduled_departure <= leg.latest))
+        Heap Blocks: exact=4
+        Buffers: shared hit=28
+        ->  Bitmap Index Scan on flights_connection  (cost=0.00..7.53 rows=207 width=0) (actual time=0.005..0.005 rows=0 loops=8)
+              Index Cond: ((origin = leg.origin) AND (destination = 'JFK'::text) AND (scheduled_departure >= leg.earliest) AND (scheduled_departure <= leg.latest))
+              Buffers: shared hit=24
+Planning:
+  Buffers: shared hit=212
+Planning Time: 0.234 ms
+Execution Time: 0.080 ms
+
+LAX -> ATL on 2027-12-31: first legs on catalog-a
+Bitmap Heap Scan on flights  (cost=4.92..185.45 rows=49 width=39) (actual time=0.010..0.016 rows=52 loops=1)
+  Recheck Cond: ((origin = 'LAX'::text) AND (origin_local_date = '2027-12-31'::date))
+  Heap Blocks: exact=6
+  Buffers: shared hit=9
+  ->  Bitmap Index Scan on flights_origin_date  (cost=0.00..4.91 rows=49 width=0) (actual time=0.007..0.007 rows=52 loops=1)
+        Index Cond: ((origin = 'LAX'::text) AND (origin_local_date = '2027-12-31'::date))
+        Buffers: shared hit=3
+Planning Time: 0.017 ms
+Execution Time: 0.019 ms
+
+Second legs on catalog-a (46 windows)
+Gather  (cost=1001.04..7538.43 rows=3983 width=59) (actual time=4.999..10.964 rows=23 loops=1)
+  Workers Planned: 2
+  Workers Launched: 2
+  Buffers: shared hit=4202
+  ->  Hash Join  (cost=1.05..6140.13 rows=1660 width=59) (actual time=3.768..7.688 rows=8 loops=3)
+        Hash Cond: (f.origin = leg.origin)
+        Join Filter: ((f.scheduled_departure >= leg.earliest) AND (f.scheduled_departure <= leg.latest))
+        Rows Removed by Join Filter: 43597
+        Buffers: shared hit=4202
+        ->  Parallel Seq Scan on flights f  (cost=0.00..5859.00 rows=14938 width=39) (actual time=0.005..5.070 rows=11832 loops=3)
+              Filter: (destination = 'ATL'::text)
+              Rows Removed by Filter: 105096
+              Buffers: shared hit=4032
+        ->  Hash  (cost=0.47..0.47 rows=46 width=80) (actual time=0.029..0.029 rows=46 loops=3)
+              Buckets: 1024  Batches: 1  Memory Usage: 12kB
+              ->  Function Scan on leg  (cost=0.01..0.47 rows=46 width=80) (actual time=0.017..0.021 rows=46 loops=3)
+Planning Time: 0.069 ms
+Execution Time: 10.987 ms
