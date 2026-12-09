@@ -155,6 +155,12 @@ def create_booking(request: BookingRequest):
                 ).fetchone()
                 if previous["body_hash"] != digest:
                     raise ApiError(422, "idempotency_conflict", "key was used with a different body")
+                # A write makes this commit wait for the synchronous standby, so the
+                # stored answer is replicated before it is replayed.
+                connection.execute(
+                    "UPDATE idempotency_keys SET created_at = created_at WHERE idempotency_key = %s",
+                    (request.idempotency_key,),
+                )
                 return JSONResponse(previous["response"], status_code=previous["status_code"])
 
             status_code, body = place_booking(connection, request)

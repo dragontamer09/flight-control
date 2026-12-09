@@ -1,5 +1,6 @@
 from http import HTTPStatus
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -21,6 +22,11 @@ def install_error_handlers(app: FastAPI):
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
         return error_response(exc.status_code, exc.error, exc.detail)
+
+    # Lost connection, no writable database, or pool timeout (psycopg_pool.PoolTimeout).
+    @app.exception_handler(psycopg.OperationalError)
+    async def database_unavailable(request: Request, exc: psycopg.OperationalError):
+        return error_response(503, "database_unavailable", "Database is unavailable")
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):

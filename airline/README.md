@@ -83,7 +83,8 @@ volumes. Use plain `docker compose down` to stop the stack and keep the data.
 ## Booking database replication
 
 The booking database runs as a primary (`db`) and a hot standby (`db-standby`).
-Each server has its own volume. The API connects only to the primary.
+Each server has its own volume. The API connects only to the server that
+accepts writes. See [Failover](#failover).
 
 - On an empty volume, the primary runs
   [postgres/primary-init.sh](postgres/primary-init.sh). It creates the
@@ -138,6 +139,70 @@ DETAIL:  The transaction has already committed locally, but might not have been 
 ```
 
 Treat that outcome as unknown.
+
+## Failover
+
+Failover is manual. From the `airline/` directory, run:
+
+```sh
+bash failover.sh
+```
+
+[failover.sh](failover.sh) does these steps and prints the time of each step:
+
+1. Stops the primary: `docker compose stop db`.
+2. Fences the old primary. It writes `standby.signal` into the `db` data
+   volume, so `db` can start again only as a read-only standby. A write on it
+   then fails with `cannot execute INSERT in a read-only transaction`.
+3. Promotes the standby with `pg_promote()`. It also sets
+   `synchronous_standby_names = ''` on the new primary. The standby copied the
+   synchronous setting from the old primary, and with no standby left every
+   commit would wait. The new primary runs without a standby until you rebuild
+   the pair.
+4. Waits until `GET /health` answers `200`.
+
+The API needs no change and no restart. It lists both servers
+(`PGHOST=db-standby,db`) with `PGTARGETSESSIONATTRS=read-write`, so every new
+connection goes to the server that accepts writes. Each server has a fixed
+address on the Compose network (`PGHOSTADDR`). Without fixed addresses, a
+connection waits about 4 s for the lookup of a stopped container's name on
+Docker Desktop.
+
+- The connection pool checks each connection before it gives it to a request,
+  and drops connections to the stopped primary.
+- `GET /health` opens its own connection. It answers `503` while no server
+  accepts writes.
+- A database error during a request answers `503 database_unavailable`, not
+  `500`.
+- A booking retried with the same idempotency key gets the stored answer. If
+  the first try committed on the old primary, the synchronous standby has it,
+  and the retry returns the same booking. If it did not commit, the retry books
+  once on the new primary. Before the API replays a stored answer, it writes to
+  the key's row, so the replay also waits for the standby when one exists.
+
+Measured on 2026-12-09 with an idle airline:
+
+- `GET /health` answered `503` after the stop of the primary, and `200` again
+  3.4 s after the stop. The script finished 4.0 s after the stop.
+- The connection pool reconnects with a backoff. `GET /admin/stats`, which
+  uses the pool, answered `200` again 5.9 s after the stop. A request that
+  waited for a connection in that time answered `503` after the 5 s pool
+  timeout.
+- A booking made before the failover and retried with its idempotency key
+  after it returned `201` with the same `booking_id`.
+
+## Rebuild the pair
+
+After a failover, `db-standby` is a primary without a standby, and `db` is a
+fenced read-only server. Start the next run with a new pair from empty
+volumes:
+
+```sh
+docker compose down -v
+docker compose up -d --build
+```
+
+This deletes all bookings. Save any results first.
 
 ## Public URL (optional)
 

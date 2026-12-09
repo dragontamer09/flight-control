@@ -8,7 +8,11 @@ CATALOG_DIR = Path(__file__).parent / "catalog"
 LOAD_LOCK_ID = 4340
 
 # Opened by the app lifespan; every module takes connections from here.
-pool = ConnectionPool(min_size=4, max_size=32, timeout=5, open=False, kwargs={"row_factory": dict_row})
+# check_connection drops connections to a primary that has gone away (failover).
+pool = ConnectionPool(
+    min_size=4, max_size=32, timeout=5, open=False, kwargs={"row_factory": dict_row},
+    check=ConnectionPool.check_connection,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS airports (

@@ -2,7 +2,14 @@ services:
   app:
     build: .
     environment:
-      PGHOST: db
+      # The app uses the first host that accepts writes: db, or db-standby after
+      # failover. Fixed addresses skip DNS: psycopg resolves every host before it
+      # connects, and a stopped container's name takes about 4 s to fail on
+      # Docker Desktop. db-standby is first: while it is a read-only standby it
+      # is rejected in milliseconds, and after failover a stopped db is never tried.
+      PGHOST: db-standby,db
+      PGHOSTADDR: 10.234.56.11,10.234.56.10
+      PGTARGETSESSIONATTRS: read-write
       PGDATABASE: airline
       PGUSER: airline
       PGPASSWORD: ${AIRLINE_DB_PASSWORD:-local-airline-db}
@@ -18,6 +25,9 @@ services:
   # Booking database primary. Commits wait for db-standby (synchronous replication).
   db:
     image: postgres:17
+    networks:
+      default:
+        ipv4_address: 10.234.56.10
     environment:
       POSTGRES_DB: airline
       POSTGRES_USER: airline
@@ -35,6 +45,9 @@ services:
   db-standby:
     image: postgres:17
     entrypoint: ["bash", "/standby-entrypoint.sh"]
+    networks:
+      default:
+        ipv4_address: 10.234.56.11
     environment:
       REPLICATION_PASSWORD: ${AIRLINE_REPLICATION_PASSWORD:-local-airline-replication}
     healthcheck:
@@ -55,6 +68,15 @@ services:
     depends_on:
       - app
     restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        # db and db-standby have fixed addresses below .128; other containers
+        # get addresses from .128 up, so they cannot take a stopped server's address.
+        - subnet: 10.234.56.0/24
+          ip_range: 10.234.56.128/25
 
 volumes:
   airline_data:
