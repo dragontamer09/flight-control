@@ -17,11 +17,11 @@ From the `airline/` directory, run:
 docker compose up -d --build
 ```
 
-This builds the API and starts the booking database as two PostgreSQL 17
-servers: a primary (`db`) and a synchronous standby (`db-standby`). Then it
-starts the API. Compose waits for both database servers before it starts the
-API. No other step is needed. See
-[Booking database replication](#booking-database-replication).
+This builds the API and starts four PostgreSQL 17 servers. `catalog-a` and
+`catalog-b` each own a set of departure airports. `db` and `db-standby` are the
+booking primary and synchronous standby. Compose waits for the databases before
+it starts the API. See the [catalog design](NOTES-p3-database-layout.md) and
+[booking database replication](#booking-database-replication).
 
 Check that the API is up. Replace `8080` with your `AIRLINE_PORT` if you changed
 it. The check fails with a 503 when the API cannot reach PostgreSQL.
@@ -40,10 +40,26 @@ uv run python -c "from pathlib import Path; from flightcontrol.catalog import ge
 docker compose -f airline/compose.yaml up -d --build
 ```
 
-The loader imports `flights.csv` and every `flights-YYYY.csv` in `airline/catalog/`.
-It adds flights missing from the database and preserves existing holds, bookings,
-and sold seats. Search covers both years, including connections whose legs depart
-in different years. Generated yearly CSVs are ignored by Git.
+The loader imports `flights.csv` and every `flights-YYYY.csv` in `airline/catalog/`,
+routes each schedule row by origin, and adds missing booking inventory rows. It
+preserves existing holds, bookings, and sold seats. Keep the same input files when
+restarting a stack with existing data. Search covers both years, including
+connections whose legs depart in different years. Generated yearly CSVs are ignored
+by Git.
+
+## Start with one catalog node
+
+From `airline/`, use the comparison configuration with the same booking pair and
+all flights on `catalog-a`. Stop a running two-node stack before switching modes.
+
+```sh
+docker compose down
+docker compose -f compose.yaml -f compose.one-catalog.yaml up -d --build
+```
+
+To switch back, take down the one-node configuration with the same two `-f` flags,
+then run the standard start command. The loader detects a changed layout and
+reloads the catalog tables from the same input files.
 
 ## URL
 
@@ -92,8 +108,8 @@ docker compose down -v
 docker compose up -d --build
 ```
 
-`docker compose down -v` deletes the `airline_data` and `airline_standby_data`
-volumes. Use plain `docker compose down` to stop the stack and keep the data.
+`docker compose down -v` deletes the booking and catalog volumes. Use plain
+`docker compose down` to stop the stack and keep the data.
 
 ## Booking database replication
 

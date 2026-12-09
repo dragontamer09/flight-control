@@ -58,7 +58,7 @@ def flight(flight_id: str):
             "SELECT f.flight_id, f.capacity, f.seats_sold, "
             "COALESCE((SELECT SUM(l.seats) FROM hold_legs l JOIN holds h USING (hold_id) "
             f"WHERE l.flight_id = f.flight_id AND {LIVE_HOLD}), 0)::integer AS seats_held "
-            "FROM flights f WHERE f.flight_id = %s",
+            "FROM flight_inventory f WHERE f.flight_id = %s",
             (flight_id,),
         ).fetchone()
     if row is None:

@@ -1,0 +1,9 @@
+services:
+  app:
+    environment:
+      AIRLINE_CATALOG_HOSTS: catalog-a
+    depends_on:
+      catalog-b:
+        required: false
+  catalog-b:
+    profiles: [second-catalog]

@@ -9,9 +9,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
 from admin import router as admin_router
-from db import load_catalog, pool
+from catalog_store import catalog_pools, load_catalog
+from db import pool
 from errors import error_response, install_error_handlers
-from search import load_search_catalog, router as search_router
+from search import router as search_router
 from seats import router as seats_router
 
 BOOT_ID = str(uuid.uuid4())
@@ -25,10 +26,14 @@ class RequestModel(BaseModel):
 @asynccontextmanager
 async def lifespan(app):
     load_catalog()
-    load_search_catalog()
-    pool.open()
-    yield
-    pool.close()
+    pools = [pool, *catalog_pools]
+    for connection_pool in pools:
+        connection_pool.open()
+    try:
+        yield
+    finally:
+        for connection_pool in pools:
+            connection_pool.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
