@@ -1,0 +1,169 @@
+{
+  "score": 1.0,
+  "gates_ok": true,
+  "gates": [],
+  "rounds": [
+    {
+      "flight": "FC105-20270831",
+      "left": 3,
+      "booked": 3,
+      "seats_sold": 20,
+      "outcomes": {
+        "booked": 3,
+        "409": 37
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC485-20270909",
+      "left": 2,
+      "booked": 2,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 2,
+        "409": 38
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC263-20270826",
+      "left": 2,
+      "booked": 2,
+      "seats_sold": 20,
+      "outcomes": {
+        "booked": 2,
+        "409": 38
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC559-20270909",
+      "left": 1,
+      "booked": 1,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 1,
+        "409": 39
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC392-20270917",
+      "left": 2,
+      "booked": 2,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 2,
+        "409": 38
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC430-20270822",
+      "left": 3,
+      "booked": 3,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 3,
+        "409": 37
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC176-20270913",
+      "left": 2,
+      "booked": 2,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 2,
+        "409": 38
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC422-20270829",
+      "left": 3,
+      "booked": 3,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 3,
+        "409": 37
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC289-20270830",
+      "left": 1,
+      "booked": 1,
+      "seats_sold": 16,
+      "outcomes": {
+        "booked": 1,
+        "409": 39
+      },
+      "passed": true,
+      "why": ""
+    },
+    {
+      "flight": "FC189-20270827",
+      "left": 2,
+      "booked": 2,
+      "seats_sold": 10,
+      "outcomes": {
+        "booked": 2,
+        "409": 38
+      },
+      "passed": true,
+      "why": ""
+    }
+  ],
+  "summary": "10 of 10 rounds exact",
+  "travelers": 0,
+  "travelers_ok": 0,
+  "failed_because": {},
+  "not_started": 0,
+  "ops": {
+    "fill book": {
+      "n": 19,
+      "codes": {
+        "201": 19
+      },
+      "p95_rtt_ms": 12.1,
+      "p95_server_ms": 7.8
+    },
+    "fill hold": {
+      "n": 19,
+      "codes": {
+        "201": 19
+      },
+      "p95_rtt_ms": 12.3,
+      "p95_server_ms": 8.0
+    },
+    "rush book": {
+      "n": 21,
+      "codes": {
+        "201": 21
+      },
+      "p95_rtt_ms": 343.5,
+      "p95_server_ms": 40.6
+    },
+    "rush hold": {
+      "n": 400,
+      "codes": {
+        "201": 21,
+        "409": 379
+      },
+      "p95_rtt_ms": 389.8,
+      "p95_server_ms": 36.0
+    }
+  },
+  "violations": {},
+  "duration_s": 4.4
+}
