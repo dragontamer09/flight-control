@@ -1,80 +1,87 @@
-from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from datetime import date, datetime, timedelta
-import csv
-
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
 
-from db import CATALOG_DIR, pool
+from catalog_store import CONNECTION_LEGS_SQL, FIRST_LEGS_SQL, ORIGIN_NODE, catalog_pools
+from db import pool
+from errors import ApiError
+from seats import MAX_LAYOVER_SECONDS, MIN_LAYOVER_SECONDS, iso
 
 router = APIRouter()
-airports = set()
-first_flights = defaultdict(list)
-connections = defaultdict(list)
-connection_times = {}
+MIN_LAYOVER = timedelta(seconds=MIN_LAYOVER_SECONDS)
+MAX_LAYOVER = timedelta(seconds=MAX_LAYOVER_SECONDS)
 
 
-def load_search_catalog():
-    with (CATALOG_DIR / 'airports.csv').open(newline='') as source:
-        airports.update(row['code'] for row in csv.DictReader(source))
-    with (CATALOG_DIR / 'flights.csv').open(newline='') as source:
-        for row in csv.DictReader(source):
-            row['departure_time'] = datetime.fromisoformat(row['scheduled_departure'].replace('Z', '+00:00'))
-            row['arrival_time'] = datetime.fromisoformat(row['scheduled_arrival'].replace('Z', '+00:00'))
-            row['base_fare_cents'] = int(row['base_fare_cents'])
-            first_flights[(row['origin'], row['origin_local_date'])].append(row)
-            connections[(row['origin'], row['destination'])].append(row)
-    for key, flights in connections.items():
-        flights.sort(key=lambda flight: flight['departure_time'])
-        connection_times[key] = [flight['departure_time'] for flight in flights]
+def connection_windows(first_legs, origin, destination):
+    windows = defaultdict(list)
+    for first in first_legs:
+        airport = first["destination"]
+        if airport != destination and airport != origin:
+            arrival = first["scheduled_arrival"]
+            windows[ORIGIN_NODE[airport]].append((first["flight_id"], airport, arrival + MIN_LAYOVER, arrival + MAX_LAYOVER))
+    return windows
 
 
-@router.get('/search')
+def search_candidates(origin, destination, day):
+    with catalog_pools[ORIGIN_NODE[origin]].connection() as connection:
+        first_legs = connection.execute(FIRST_LEGS_SQL, (origin, day)).fetchall()
+
+    candidates = [(first,) for first in first_legs if first["destination"] == destination]
+    first_by_id = {leg["flight_id"]: leg for leg in first_legs}
+    for node, legs in connection_windows(first_legs, origin, destination).items():
+        first_ids, airports, earliest, latest = map(list, zip(*legs))
+        with catalog_pools[node].connection() as connection:
+            second_legs = connection.execute(
+                CONNECTION_LEGS_SQL, (first_ids, airports, earliest, latest, destination)
+            ).fetchall()
+        candidates.extend((first_by_id[second["first_id"]], second) for second in second_legs)
+    return candidates
+
+
+@router.get("/search")
 def search(request: Request):
     params = request.query_params
-    origin, destination, travel_date = (params.get(key, '') for key in ('origin', 'destination', 'date'))
+    origin, destination = params.get("origin", ""), params.get("destination", "")
     try:
-        if origin not in airports or destination not in airports or date.fromisoformat(travel_date).isoformat() != travel_date:
+        travel_date = params.get("date", "")
+        day = date.fromisoformat(travel_date)
+        passengers = int(params.get("passengers", ""))
+        if origin not in ORIGIN_NODE or destination not in ORIGIN_NODE or day.isoformat() != travel_date:
             raise ValueError
-        passengers = int(params.get('passengers', ''))
-        if passengers < 1 or passengers > 9:
+        if not 1 <= passengers <= 9:
             raise ValueError
     except ValueError:
-        return JSONResponse({'error': 'invalid_request', 'detail': 'Invalid search parameters'}, status_code=422)
+        raise ApiError(422, "invalid_request", "Invalid search parameters")
 
-    candidates = []
-    for first in first_flights.get((origin, travel_date), ()):
-        if first['destination'] == destination:
-            candidates.append((first,))
-        elif first['destination'] != origin and destination != origin:
-            key = (first['destination'], destination)
-            times = connection_times.get(key, ())
-            start = bisect_left(times, first['arrival_time'] + timedelta(minutes=45))
-            end = bisect_right(times, first['arrival_time'] + timedelta(minutes=240))
-            candidates.extend((first, second) for second in connections.get(key, ())[start:end])
-    ids = list({flight['flight_id'] for itinerary in candidates for flight in itinerary})
-    if not ids:
-        return {'itineraries': []}
+    candidates = search_candidates(origin, destination, day) if origin != destination else []
+    if not candidates:
+        return {"itineraries": []}
+
+    ids = list({leg["flight_id"] for itinerary in candidates for leg in itinerary})
     with pool.connection() as connection:
-        rows = connection.execute('''
+        rows = connection.execute("""
             SELECT f.flight_id, f.capacity - f.seats_sold - COALESCE(SUM(hl.seats) FILTER
-                (WHERE h.expires_at > now() AND NOT h.consumed), 0) AS available
-            FROM flights f LEFT JOIN hold_legs hl ON hl.flight_id = f.flight_id
+                (WHERE h.expires_at > statement_timestamp() AND NOT h.consumed), 0) AS available
+            FROM flight_inventory f LEFT JOIN hold_legs hl ON hl.flight_id = f.flight_id
             LEFT JOIN holds h ON h.hold_id = hl.hold_id
             WHERE f.flight_id = ANY(%s) GROUP BY f.flight_id
-        ''', (ids,)).fetchall()
+        """, (ids,)).fetchall()
     available = {row["flight_id"]: row["available"] for row in rows}
+    if len(available) != len(ids):
+        raise ApiError(503, "inventory_unavailable", "Catalog and inventory do not match")
+
     results = []
     for itinerary in candidates:
-        seats = min(available[flight['flight_id']] for flight in itinerary)
-        if seats < passengers:
-            continue
-        flight_ids = [flight['flight_id'] for flight in itinerary]
-        results.append({'itinerary_id': '+'.join(flight_ids), 'flight_ids': flight_ids,
-                        'departure': itinerary[0]['scheduled_departure'], 'arrival': itinerary[-1]['scheduled_arrival'],
-                        'stops': len(itinerary) - 1, 'price_cents': sum(f['base_fare_cents'] for f in itinerary),
-                        'seats_available': seats})
-    results.sort(key=lambda item: (item['stops'], item['price_cents'], item['departure']))
-    return {'itineraries': results[:20]}
+        flight_ids = [leg["flight_id"] for leg in itinerary]
+        seats = min(available[flight_id] for flight_id in flight_ids)
+        if seats >= passengers:
+            results.append({
+                "itinerary_id": "+".join(flight_ids), "flight_ids": flight_ids,
+                "departure": iso(itinerary[0]["scheduled_departure"]),
+                "arrival": iso(itinerary[-1]["scheduled_arrival"]),
+                "stops": len(itinerary) - 1, "price_cents": sum(leg["base_fare_cents"] for leg in itinerary),
+                "seats_available": seats,
+            })
+    results.sort(key=lambda item: (item["stops"], item["price_cents"], item["departure"], item["itinerary_id"]))
+    return {"itineraries": results[:20]}

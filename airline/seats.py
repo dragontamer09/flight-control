@@ -1,6 +1,7 @@
 import hashlib
 import json
 import secrets
+from contextlib import contextmanager
 from datetime import timezone
 
 from fastapi import APIRouter
@@ -8,6 +9,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, StrictStr, conint
 
+from catalog_store import catalog_pools
 from db import pool
 from errors import ApiError, error_response
 
@@ -38,14 +40,16 @@ def iso(moment):
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def lock_flights(connection, flight_ids):
-    """Lock flight rows in flight_id order so concurrent writers cannot deadlock."""
-    return connection.execute(
-        "SELECT flight_id, origin, destination, scheduled_departure, scheduled_arrival, "
-        "capacity, seats_sold, base_fare_cents FROM flights WHERE flight_id = ANY(%s) "
+def lock_inventory(connection, flight_ids):
+    """Lock every leg's inventory in the same order across writers."""
+    rows = connection.execute(
+        "SELECT flight_id, capacity, seats_sold FROM flight_inventory WHERE flight_id = ANY(%s) "
         "ORDER BY flight_id FOR UPDATE",
-        (list(flight_ids),),
+        (flight_ids,),
     ).fetchall()
+    if len(rows) != len(flight_ids):
+        raise ApiError(503, "inventory_unavailable", "Catalog and inventory do not match")
+    return rows
 
 
 def held_by_flight(connection, flight_ids):
@@ -80,23 +84,32 @@ def create_hold(request: HoldRequest):
         raise ApiError(422, "invalid_itinerary", "an itinerary has at most two flights")
     if len(set(flight_ids)) != len(flight_ids):
         raise ApiError(422, "invalid_itinerary", "a flight appears twice")
+    found = {}
+    for catalog_pool in catalog_pools:
+        with catalog_pool.connection() as connection:
+            rows = connection.execute(
+                "SELECT flight_id, origin, destination, scheduled_departure, scheduled_arrival, base_fare_cents "
+                "FROM flights WHERE flight_id = ANY(%s)", (flight_ids,)
+            ).fetchall()
+        found.update((row["flight_id"], row) for row in rows)
+    for flight_id in flight_ids:
+        if flight_id not in found:
+            raise ApiError(404, "not_found", f"unknown flight {flight_id}")
+    legs = [found[flight_id] for flight_id in flight_ids]
+    check_connection(legs)
+    price = sum(leg["base_fare_cents"] for leg in legs)
+    total = price * request.passengers
+
     hold_id = "h_" + secrets.token_hex(8)
     with pool.connection() as connection:
         with connection.transaction():
-            found = {row["flight_id"]: row for row in lock_flights(connection, flight_ids)}
-            missing = [f for f in flight_ids if f not in found]
-            if missing:
-                raise ApiError(404, "not_found", f"unknown flight {missing[0]}")
-            legs = [found[f] for f in flight_ids]
-            check_connection(legs)
+            inventory = lock_inventory(connection, flight_ids)
             held = held_by_flight(connection, flight_ids)
-            for leg in legs:
+            for leg in inventory:
                 fid = leg["flight_id"]
                 available = leg["capacity"] - leg["seats_sold"] - held.get(fid, 0)
                 if available < request.passengers:
                     raise ApiError(409, "insufficient_seats", f"flight {fid} lacks seats")
-            price = sum(leg["base_fare_cents"] for leg in legs)
-            total = price * request.passengers
             expires_at = connection.execute(
                 "INSERT INTO holds (hold_id, itinerary_id, passengers, price_cents, total_cents, expires_at) "
                 "VALUES (%s, %s, %s, %s, %s, "
@@ -135,11 +148,31 @@ def body_hash(request: BookingRequest):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+@contextmanager
+def booking_transaction(connection):
+    # PostgreSQL can complete COMMIT with a warning when an administrator interrupts the standby wait.
+    interrupted = False
+
+    def observe_notice(notice):
+        nonlocal interrupted
+        if notice.severity_nonlocalized == "WARNING" and notice.source_function == "SyncRepWaitForLSN":
+            interrupted = True
+
+    connection.add_notice_handler(observe_notice)
+    try:
+        with connection.transaction():
+            yield
+        if interrupted:
+            raise ApiError(503, "booking_outcome_unknown", "Retry with the same idempotency key")
+    finally:
+        connection.remove_notice_handler(observe_notice)
+
+
 @router.post("/bookings")
 def create_booking(request: BookingRequest):
     digest = body_hash(request)
     with pool.connection() as connection:
-        with connection.transaction():
+        with booking_transaction(connection):
             # Insert first: a concurrent copy of this key blocks on the unique index until
             # this transaction commits, then reads the stored answer.
             inserted = connection.execute(
@@ -185,15 +218,21 @@ def place_booking(connection, request):
         raise ApiError(422, "passenger_mismatch", "passenger count differs from the hold")
     if not request.payment_token.startswith(("tok_ok_", "tok_decline_")):
         raise ApiError(422, "invalid_payment_token", "payment token is not tok_ok_* or tok_decline_*")
+
+    flight_ids = hold["itinerary_id"].split("+")
+    lock_inventory(connection, flight_ids)
+    live = connection.execute(
+        "SELECT expires_at > clock_timestamp() AS live FROM holds WHERE hold_id = %s", (hold["hold_id"],)
+    ).fetchone()["live"]
+    if not live:
+        return 410, {"error": "hold_gone", "detail": "hold is expired, unknown or already booked"}
     if request.payment_token.startswith("tok_decline_"):
         connection.execute("UPDATE holds SET consumed = true WHERE hold_id = %s", (hold["hold_id"],))
         return 402, {"error": "payment_declined", "detail": "payment token was declined"}
 
-    flight_ids = hold["itinerary_id"].split("+")
-    lock_flights(connection, flight_ids)
     connection.execute("UPDATE holds SET consumed = true WHERE hold_id = %s", (hold["hold_id"],))
     connection.execute(
-        "UPDATE flights SET seats_sold = seats_sold + %s WHERE flight_id = ANY(%s)",
+        "UPDATE flight_inventory SET seats_sold = seats_sold + %s WHERE flight_id = ANY(%s)",
         (hold["passengers"], flight_ids),
     )
     row = connection.execute(
@@ -234,9 +273,9 @@ def cancel_booking(booking_id: str):
             if row is None:
                 return error_response(404, "not_found", "unknown booking")
             if row["status"] == "confirmed":
-                lock_flights(connection, row["flight_ids"])
+                lock_inventory(connection, row["flight_ids"])
                 connection.execute(
-                    "UPDATE flights SET seats_sold = seats_sold - %s WHERE flight_id = ANY(%s)",
+                    "UPDATE flight_inventory SET seats_sold = seats_sold - %s WHERE flight_id = ANY(%s)",
                     (row["passenger_count"], row["flight_ids"]),
                 )
                 row = connection.execute(

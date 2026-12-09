@@ -107,6 +107,27 @@ def test_flight_counts_connection_passenger_on_each_leg(client):
         assert all(type(body[k]) is int for k in ("capacity", "seats_sold", "seats_held", "seats_available"))
 
 
+def test_cross_catalog_reservation_is_atomic(client):
+    first, second = "FC100-20270314", "FC430-20270314"  # ATL -> DEN -> ORD, on A then B
+    itinerary = f"{first}+{second}"
+    _, response = book(client, itinerary, passengers=2)
+    assert response.status_code == 201, response.text
+    for flight_id in (first, second):
+        assert client.get(f"/admin/flights/{flight_id}").json()["seats_sold"] == 2
+    assert client.delete(f"/bookings/{response.json()['booking_id']}").status_code == 200
+    for flight_id in (first, second):
+        assert client.get(f"/admin/flights/{flight_id}").json()["seats_sold"] == 0
+
+    capacity = client.get(f"/admin/flights/{second}").json()["capacity"]
+    for offset in range(0, capacity, 9):
+        response = client.post("/holds", json={"itinerary_id": second, "passengers": min(9, capacity - offset)})
+        assert response.status_code == 201, response.text
+    failed = client.post("/holds", json={"itinerary_id": itinerary, "passengers": 1})
+    assert failed.status_code == 409, failed.text
+    assert client.get(f"/admin/flights/{first}").json()["seats_held"] == 0
+    assert client.get(f"/admin/flights/{second}").json()["seats_available"] == 0
+
+
 def test_flight_unknown_is_404(client):
     r = client.get("/admin/flights/NOPE-1")
     assert r.status_code == 404 and r.json()["error"] == "not_found"

@@ -14,12 +14,17 @@ services:
       PGUSER: airline
       PGPASSWORD: ${AIRLINE_DB_PASSWORD:-local-airline-db}
       PGCONNECT_TIMEOUT: "2"
+      AIRLINE_CATALOG_HOSTS: catalog-a,catalog-b
     ports:
       - "127.0.0.1:${AIRLINE_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
       db-standby:
+        condition: service_healthy
+      catalog-a:
+        condition: service_healthy
+      catalog-b:
         condition: service_healthy
     restart: unless-stopped
   # Booking database primary. Commits wait for db-standby (synchronous replication).
@@ -40,7 +45,7 @@ services:
       retries: 15
     volumes:
       - airline_data:/var/lib/postgresql/data
-      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro,z
   # Synchronous hot standby of the booking database.
   db-standby:
     image: postgres:17
@@ -60,7 +65,24 @@ services:
         condition: service_healthy
     volumes:
       - airline_standby_data:/var/lib/postgresql/data
-      - ./postgres/standby-entrypoint.sh:/standby-entrypoint.sh:ro
+      - ./postgres/standby-entrypoint.sh:/standby-entrypoint.sh:ro,z
+  catalog-a: &catalog
+    image: postgres:17
+    environment:
+      POSTGRES_DB: airline
+      POSTGRES_USER: airline
+      POSTGRES_PASSWORD: ${AIRLINE_DB_PASSWORD:-local-airline-db}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "airline", "-d", "airline"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - catalog_a_data:/var/lib/postgresql/data
+  catalog-b:
+    <<: *catalog
+    volumes:
+      - catalog_b_data:/var/lib/postgresql/data
   tunnel:
     image: cloudflare/cloudflared:2026.9.2
     command: tunnel --no-autoupdate --url http://app:8080
@@ -81,3 +103,5 @@ networks:
 volumes:
   airline_data:
   airline_standby_data:
+  catalog_a_data:
+  catalog_b_data:
