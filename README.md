@@ -9,6 +9,115 @@ connects to it at `localhost` and plays the part of thousands of travelers.
 It searches, holds seats, books, cancels and audits, and it checks every
 answer against its own record of what happened.
 
+## Project 3: reproduce our results
+
+Our airline is in [airline/](airline/). [airline/README.md](airline/README.md)
+explains each part. Every command below starts from a fresh clone, with Docker
+(with the Compose plugin) and `uv` installed.
+
+### Get the code
+
+```sh
+git clone https://github.com/dragontamer09/flight-control
+cd flight-control
+uv sync
+```
+
+### Start the airline
+
+```sh
+cd airline
+docker compose down -v          # optional: start from empty volumes
+docker compose up -d --build
+curl -fsS http://localhost:8080/health
+cd ..
+```
+
+Compose starts the API, the booking primary (`db`) and its synchronous standby
+(`db-standby`). The first start loads the catalog, so the API takes a few
+seconds to answer. If `curl` fails, wait and run it again. Check that replication is
+synchronous (one row, `standby | streaming | sync`):
+
+```sh
+docker compose -f airline/compose.yaml exec db psql -U airline -d airline -c "SELECT application_name, state, sync_state FROM pg_stat_replication;"
+```
+
+### Load the catalog
+
+The first start loads the 2027 catalog (175,224 flights) from
+`airline/catalog/`. Check the count:
+
+```sh
+docker compose -f airline/compose.yaml exec db psql -U airline -d airline -Atc "SELECT count(*) FROM flights;"
+```
+
+TODO (#28, #30): the command that loads the extra year (2028) and splits the
+catalog across the two catalog nodes.
+
+### Repeat the search comparison
+
+TODO (#31): the one-node vs. two-node search workload, the query plan, and the
+chart.
+
+### Repeat the failover and recovery test
+
+One manual failover (stop the primary, fence it, promote the standby). See
+[Failover](airline/README.md#failover):
+
+```sh
+cd airline && bash failover.sh && cd ..
+```
+
+After a failover, rebuild the pair before the next run:
+
+```sh
+cd airline && docker compose down -v && docker compose up -d --build && cd ..
+```
+
+The full measurement: 5 runs of booking traffic with a failover in each, then
+the chart. It rebuilds the pair before each run. About 7 minutes. See
+[results/recovery/README.md](results/recovery/README.md) for the definitions
+and our results. The commands write to `results/recovery-rerun`, so our
+results stay as committed:
+
+```sh
+uv run python results/recovery.py --runs 5 --out results/recovery-rerun
+uv run --with matplotlib python results/recovery_chart.py results/recovery-rerun
+```
+
+### Repeat the A/B load tests (Flight Control tests 2-5)
+
+Both sides use the same grader code, seed 4340, and a fresh database for each
+test. Each side takes about 11 minutes. Run both sides on the same machine.
+
+Project 2 (the A side): the `p2-baseline` tag is the Project 2 airline with
+only the API key check removed. See
+[results/p2-baseline/README.md](results/p2-baseline/README.md):
+
+```sh
+(cd airline && docker compose down -v --remove-orphans)
+git checkout p2-baseline
+bash results/run-tests.sh results/p2-rerun 4340
+(cd airline && docker compose down -v --remove-orphans)
+git checkout main
+```
+
+`--remove-orphans` removes `db-standby` and the network, which the Project 2
+Compose file does not know. Compare `results/p2-rerun` with
+`results/p2-baseline`.
+
+Project 3 (the B side), on `main`:
+
+```sh
+bash results/run-tests.sh results/p3 4340
+```
+
+TODO (#35): the Project 3 results and the A/B chart.
+
+`results/run-tests.sh` writes `test-<n>.json` for tests 2, 3, 4 and 5 into the
+folder you give it. Run the commands in Git Bash on Windows, or in any shell on
+macOS and Linux.
+
 ## For students
 
 Read [CONTRACT.md](CONTRACT.md) first. It is the whole specification. How you
