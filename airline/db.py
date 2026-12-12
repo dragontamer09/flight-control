@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -10,11 +11,26 @@ FLIGHT_COLUMNS = (
     "origin_local_date, capacity, base_fare_cents, distance_mi"
 )
 
+def check_connection(connection):
+    """Check a connection before a request gets it; on failure, drop every broken idle one.
+
+    After a failover every idle connection points at the stopped primary. The pool
+    checks one per attempt and backs off 1 s, 2 s, 4 s between attempts, so the
+    first request would wait out the 5 s timeout. pool.check() discards them all
+    at once and starts their replacements.
+    """
+    try:
+        ConnectionPool.check_connection(connection)
+    except psycopg.Error:
+        pool.check()
+        raise
+
+
 # Opened by the app lifespan; every module takes connections from here.
 # check_connection drops connections to a primary that has gone away (failover).
 pool = ConnectionPool(
     min_size=4, max_size=32, timeout=5, open=False, kwargs={"row_factory": dict_row},
-    check=ConnectionPool.check_connection,
+    check=check_connection,
 )
 
 SEAT_SCHEMA = """

@@ -200,7 +200,9 @@ connection waits about 4 s for the lookup of a stopped container's name on
 Docker Desktop.
 
 - The connection pool checks each connection before it gives it to a request,
-  and drops connections to the stopped primary.
+  and drops connections to the stopped primary. When one check fails, the pool
+  checks all its idle connections at once, so the first request after a
+  failover does not wait through a backoff for each dead connection.
 - `GET /health` opens its own connection. It answers `503` while no server
   accepts writes.
 - A database error during a request answers `503 database_unavailable`, not
