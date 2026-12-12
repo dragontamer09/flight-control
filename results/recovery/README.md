@@ -44,6 +44,19 @@ All times come from the host clock.
 - The new primary holds exactly the bookings that the clients saw confirmed. Synchronous replication means a booking is confirmed only after the standby has it.
 - Recovery time varies by only 0.03 s across runs, less than the failover script's duration varies (2.91 to 3.64 s). The recovery may follow the app's connection pool reconnect schedule more than the promotion itself. This is not verified.
 
+## Booking latency before and after the failover
+
+Booking response times from the same 5 runs, taken from `run-<n>-bookings.jsonl` (`received` minus `sent`, successful bookings only). "Before" is every booking sent before the primary stopped (`primary_stopped`). "After" is every booking sent after the end of recovery (`end`). The outage between them is the recovery time above.
+
+| Phase | Bookings | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|
+| Before the failover | 10,414 | 33.7 ms | 48.9 ms | 70.5 ms |
+| After recovery | 15,731 | 32.0 ms | 43.9 ms | 65.0 ms |
+
+- Bookings are as fast on the new primary as on the old one.
+- After the failover the new primary has no standby, so its commits no longer wait for replication. Latency did not drop much. With both servers on one machine, the replication wait seems to be small. This is not verified.
+- The client log records only bookings, so there are no search or hold latencies.
+
 ## Files
 
 - `summary.json`: the numbers per run, the timestamps and the failover output.
